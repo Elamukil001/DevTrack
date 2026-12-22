@@ -1,5 +1,7 @@
 # DevTrack – Developer Productivity Hub
 
+[Live demo](https://dev-track-mocha.vercel.app/) · [API health](https://devtrack-qqyc.onrender.com/health) · [API reference](https://devtrack-qqyc.onrender.com/docs) · [GitHub](https://github.com/Elamukil001/DevTrack)
+
 A single-user productivity workspace for tracking software projects, reusable code and study goals. Local development is free and requires no cloud account. See the [study guide](LEARNING_GUIDE.md) for a walkthrough, interview questions and exercises.
 
 ## Features
@@ -9,12 +11,19 @@ A single-user productivity workspace for tracking software projects, reusable co
 - Kanban board with project assignments, priorities, deadlines, status menus and filters
 - Snippet library with search across titles, languages and code, plus clipboard copy
 - Learning tracker with hours per topic and manually entered completion percentages
-
 - Read-only public demo with fictional records, filtering, search and clipboard access
 
 ## Screenshots
 
-Screenshots are pending. Capture the dashboard and task board in demo mode only. Check the images for personal browser details before publishing.
+Select a screenshot to open the full-size capture from the live demo.
+
+[![Dashboard with weekly activity, task status and learning progress](docs/screenshots/dashboard.png)](docs/screenshots/dashboard.png)
+
+| Projects | Tasks |
+| --- | --- |
+| [![Project completion bars](docs/screenshots/projects.png)](docs/screenshots/projects.png) | [![Kanban board grouped by status](docs/screenshots/tasks.png)](docs/screenshots/tasks.png) |
+| **Snippets** | **Learning** |
+| [![Searchable code examples](docs/screenshots/snippets.png)](docs/screenshots/snippets.png) | [![Study hours and topic progress](docs/screenshots/learning.png)](docs/screenshots/learning.png) |
 
 ## Stack and architecture
 
@@ -28,9 +37,31 @@ Screenshots are pending. Capture the dashboard and task board in demo mode only.
 
 Dashboard metrics are computed in the browser from API collections. The API reads committed database rows on each request. No Next.js API routes are used.
 
-## Windows setup
+The public UI on Vercel reads directly from FastAPI on Render over HTTPS. Only the backend connects to storage. The browser uses the API's demo flag to disable editing, and FastAPI independently blocks write requests.
+
+## Verification · 22 December 2026
+
+| Check | Observed result |
+| --- | --- |
+| Backend pytest | 15 passed, 1 skipped (no disposable PostgreSQL URL), 1 Starlette TestClient deprecation warning |
+| Frontend | TypeScript, ESLint and the Next.js production build passed |
+| Live Edge browser | All five routes loaded the demo and received five successful API responses each. No failed requests or page errors were recorded. |
+| Responsive layouts | All five pages fit 1440, 390 and 320 CSS-pixel widths without horizontal page or navigation overflow in browser emulation. |
+| Live write protection | POST, PUT, PATCH and DELETE returned 403 on each of four resources. Empty payloads and invalid item IDs prevented valid mutations. All four collection responses matched before and after. |
+
+The earlier `ERR_BLOCKED_BY_CLIENT` did not recur. If it returns, inspect the failed request URL and blocking reason in DevTools Network and compare with a clean browser profile. Keep browser protections enabled.
+
+## Local installation (Windows)
 
 Tested with Node.js 22.17, npm 10 and Python 3.14.3. Use PowerShell with the repo at D:\DevTrack. Stop an existing instance with Ctrl+C in its terminal before reusing its ports.
+
+For a fresh checkout, run the following once. Adjust the paths below if you clone elsewhere.
+
+```powershell
+git clone https://github.com/Elamukil001/DevTrack.git D:\DevTrack
+```
+
+Leave demo mode off for full local CRUD. No hosted credentials are needed.
 
 ### Terminal 1 — API
 
@@ -103,21 +134,9 @@ For a local demo, set `DEMO_MODE=true` in backend/.env and leave DATABASE_URL un
 
 GET /health reports process status and the demo flag without querying the database. The UI uses this flag to disable changes. The API rejects methods other than GET, HEAD and OPTIONS with HTTP 403 in demo mode. CORS controls browser access only. There is no authentication. Keep writable development servers on loopback and keep secrets out of snippets.
 
-## Publish the repository
+## Continuous integration
 
-Create an empty GitHub repository and replace OWNER in the following commands. Inspect the staged files before committing. The workflow runs on pushes and pull requests.
-
-```powershell
-Set-Location D:\DevTrack
-git add .github .gitignore backend frontend README.md LEARNING_GUIDE.md
-git diff --cached --name-only
-git commit -m "Add DevTrack productivity hub"
-git branch -M main
-git remote add origin https://github.com/OWNER/DevTrack.git
-git push -u origin main
-```
-
-In GitHub Actions open **DevTrack checks** and wait for both jobs. CI uses a disposable PostgreSQL 16 service for the demo integration test. No cloud secrets are required. Locally that test skips unless TEST_POSTGRES_URL points to a disposable PostgreSQL database.
+[GitHub Actions](https://github.com/Elamukil001/DevTrack/actions) runs backend and frontend checks on pushes and pull requests. The backend job uses a disposable PostgreSQL 16 service. For local PostgreSQL testing, set TEST_POSTGRES_URL only to a disposable test database. The test creates a schema and seeds sample records.
 
 ## Public deployment
 
