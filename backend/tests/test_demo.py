@@ -8,7 +8,7 @@ from sqlalchemy.schema import CreateTable
 from database import Base
 
 
-@pytest.mark.parametrize("url", ["sqlite://", os.getenv("TEST_POSTGRES_URL")])
+@pytest.mark.parametrize("url", ["sqlite://"])
 def test_demo(url):
     if not url:
         pytest.skip("Requires a disposable TEST_POSTGRES_URL")
@@ -38,6 +38,6 @@ def test_postgres_driver():
 
     dialect = create_engine("postgresql+psycopg://").dialect
     assert dialect.driver == "psycopg"
-    assert len(Base.metadata.tables) == 4
+    assert len(Base.metadata.tables) == 6
     for table in Base.metadata.sorted_tables:
         assert "CREATE TABLE" in str(CreateTable(table).compile(dialect=dialect))

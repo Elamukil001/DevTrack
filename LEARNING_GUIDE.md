@@ -21,7 +21,7 @@ useEffect calls loadData after mounting. Cleanup marks pending results inactive 
 
 ## Configuration and dashboard calculations
 
-Follow NEXT_PUBLIC_API_URL from the frontend environment into lib/api.ts. It becomes public during the build. CORS_ORIGINS controls permitted browser origins on the server. DATABASE_URL stays on the server. Leave it unset for the SQLite exercise below. The PostgreSQL option uses the same SQLAlchemy models. See [deployment settings](README.md#configuration).
+Follow API_URL through next.config.mjs. The browser uses /api on its own origin. Keep DATABASE_URL exclusively on the backend. Run the [local migration](README.md#local-setup) before starting FastAPI.
 
 Workspace counts Done tasks per project and uses the task count as the progress maximum. Empty projects show zero. Dashboard adds hours across learning records and rounds the displayed total to two decimals. Topic percentages come from the user and are validated from 0 through 100. They are independent of hours. Compare two entries of 1.25 and 2.5 hours against the expected 3.75 hours. Reopening a completed task clears its date and removes it from the seven-day chart.
 
@@ -29,7 +29,7 @@ Workspace counts Done tasks per project and uses the task count as the progress 
 
 A router prefix plus a decorator determines the path and method. For example, @router.put("/{item_id}") under /tasks accepts an integer path parameter and a TaskInput JSON body. Pydantic converts ISO dates and checks string lengths, priority and status. Try an invalid priority in Swagger and inspect detail in the 422 response. Checking whether a project exists requires a database lookup. A response model describes the data sent back, including generated fields.
 
-SQLite stores tables in one file. Project.id identifies one row. Task.project_id references it. The connection listener enables SQLite foreign keys for each application connection. SQLAlchemy maps Python instances to rows. A Session tracks changes. commit makes them durable, refresh reads back database values, and leaving the session context releases resources. create_all creates missing tables. Existing columns require a migration or a planned rebuild.
+SQLite stores tables in one file. Project.id identifies one row. Task.project_id references it. The connection listener enables SQLite foreign keys for each application connection. SQLAlchemy maps Python instances to rows. A Session tracks changes. commit makes them durable, refresh reads back database values, and leaving the session context releases resources. Alembic tracks the persistent schema. Only the disposable guest database is initialized at API import.
 
 From D:\DevTrack\backend, inspect the same data with Python's built-in SQLite shell.
 
@@ -42,23 +42,24 @@ SELECT p.name, COUNT(t.id) AS total,
        SUM(CASE WHEN t.status = 'Done' THEN 1 ELSE 0 END) AS done
 FROM projects AS p
 LEFT JOIN tasks AS t ON t.project_id = p.id
+WHERE p.owner_id = 1
 GROUP BY p.id, p.name;
 ```
 
-LEFT JOIN keeps empty projects. COUNT(t.id) skips their null task IDs. Compare the output with the Projects page. Enter .quit to leave the shell.
+LEFT JOIN keeps empty projects. COUNT(t.id) skips their null task IDs. Replace 1 with the local test account ID. Compare the output with the Projects page. Enter .quit to leave the shell.
 
 ## Complete Add Task workflow
 
-1. Create a project. Look up its ID using GET /projects. Open /tasks and click Add task.
+1. Sign in and create a project. Look up its ID using GET /projects. Open /tasks and click Add task.
 2. Workspace calls open and stores the tasks resource with no existing item. React mounts Editor and the dialog displays project names with IDs as option values.
 3. Enter a title, project, priority, status and optional deadline. Submit prevents a normal page navigation. FormData initially returns strings. Editor converts the project ID to a number and an empty date to null.
-4. Workspace calls change, disables duplicate saves and invokes save without an ID. The API helper sends POST /tasks with Content-Type application/json. For example, if project 1 exists, try this body in Swagger.
+4. Workspace calls change, disables duplicate saves and invokes save without an ID. The API helper sends POST /tasks with Content-Type application/json. For example, if project 1 exists, inspect this payload in browser developer tools.
 
 ```json
 {"title":"Write a regression test","project_id":1,"priority":"High","status":"To do","deadline":null}
 ```
 
-5. The browser may send OPTIONS first because ports 3000 and 8000 are different origins. CORS middleware permits the configured UI origin.
+5. The frontend includes X-DevTrack on requests. Cross-origin scripts cannot send that custom header without a successful preflight. The backend grants no cross-origin permissions.
 6. FastAPI resolves get_db and validates TaskInput. Invalid bodies produce 422 before the handler runs. create_item checks the project and builds Task from model_dump(). A task created as Done gets today's completion date.
 7. db.add registers the instance. commit issues an INSERT and commits the transaction. refresh reads the stored row. TaskRead includes the assigned ID and completed_on. FastAPI sends 201 with JSON.
 8. On success the dialog closes and refresh fetches the collections again. setData triggers a render. The board selects the matching status column. Opening the dashboard shows updated totals. On a rejected write the dialog stays open with the error.
@@ -84,7 +85,7 @@ LEFT JOIN keeps empty projects. COUNT(t.id) skips their null task IDs. Compare t
 16. **How does the chart handle a reopened task?** The API clears completed_on and the task leaves the completion count.
 17. **Why preserve whitespace in code?** Stripping leading spaces could break Python indentation.
 18. **How do tests avoid the real database?** The fixture overrides get_db with sessions bound to a temporary SQLite file.
-19. **Does CORS protect the database from local scripts?** No. It controls browser cross-origin access. This app has no authentication.
+19. **How are accounts isolated?** The workspace dependency resolves the session and routers filter by owner_id. The browser cannot select an owner.
 20. **What would become slow with many tasks?** Loading all rows after every write. Server-side aggregation and paginated reads would reduce transferred data.
 
 ## 10 practical exercises
@@ -99,3 +100,11 @@ LEFT JOIN keeps empty projects. COUNT(t.id) skips their null task IDs. Compare t
 8. Add a language dropdown to snippets and combine it with text search.
 9. Implement an aggregate endpoint using the LEFT JOIN above. Verify a project with zero tasks.
 10. Add a task status history table. Record transitions in the same transaction as task updates and build a chart that retains earlier completions.
+
+## Trace a DevTrack 2.0 session
+
+Start in AuthForm.tsx and follow POST /api/auth/signup through the rewrite to auth.py. Argon2id hashes the password. The server stores a digest of a fresh random session token. Inspect cookie flags without copying the token. Follow current and workspace into routers/tasks.py. Compare a task lookup with the project check during a move.
+
+Open a private browser window and register another test account. Verify that both lists and direct IDs stay isolated. Sign out and compare the fictional dataset. Guest IDs may overlap private IDs because the databases are independent.
+
+Read migrations/versions in order. Explain why automatically giving the first registrant every old record would leak data. Run tests/test_migration.py to see how an unversioned database is adopted without exposing those rows.

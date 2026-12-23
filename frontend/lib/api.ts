@@ -1,9 +1,7 @@
 import type { Data, Resource, Task } from "@/types";
-const base = (
-  process.env.NEXT_PUBLIC_API_URL || "http://127.0.0.1:8000"
-).replace(/\/+$/, "");
+const base = "/api";
 
-async function request<T>(
+export async function request<T>(
   path: string,
   method = "GET",
   body?: object,
@@ -11,29 +9,40 @@ async function request<T>(
   const response = await fetch(base + "/" + path, {
     method,
     cache: "no-store",
-    headers: body ? { "Content-Type": "application/json" } : {},
+    headers: { "X-DevTrack": "1", "Content-Type": "application/json" },
     body: JSON.stringify(body),
+  }).catch(() => {
+    throw new Error("Could not reach DevTrack. Check your connection and try again.");
   });
-  if (!response.ok) {
-    const { detail } = await response.json();
+  if (response.status === 204) return undefined as T;
+
+  const fallback = response.status >= 500
+    ? "DevTrack is temporarily unavailable. Please try again later."
+    : "Unexpected response from DevTrack. Please retry.";
+  const payload = await response.json().catch(() => null);
+  if (!response.ok || payload === null) {
+    const detail = payload?.detail;
+    const message = Array.isArray(detail)
+      ? detail.map((e) => e?.msg).filter(Boolean).join(", ")
+      : detail;
     throw new Error(
-      Array.isArray(detail)
-        ? detail.map((e) => e.loc.at(-1) + ": " + e.msg).join(", ")
-        : detail || "Request failed",
+      response.status < 500 && typeof message === "string" && message
+        ? message
+        : fallback + " (HTTP " + response.status + ")",
     );
   }
-  return response.status === 204 ? (undefined as T) : response.json();
+  return payload as T;
 }
 
-export async function loadData(): Promise<Data & { demo: boolean }> {
+export async function loadData(): Promise<Data & { email: string | null; demoOnly: boolean; demo: boolean }> {
   const [health, projects, tasks, snippets, learning] = await Promise.all([
-    request<{ demo: boolean }>("health"),
+    request<{ email: string | null; demoOnly: boolean }>("auth/me"),
     request<Data["projects"]>("projects"),
     request<Task[]>("tasks"),
     request<Data["snippets"]>("snippets"),
     request<Data["learning"]>("learning"),
   ]);
-  return { projects, tasks, snippets, learning, demo: health.demo !== false };
+  return { projects, tasks, snippets, learning, ...health, demo: !health.email };
 }
 export function save(resource: Resource, body: object, id?: number) {
   return id

@@ -17,7 +17,11 @@ def client(tmp_path):
             yield db
 
     app.dependency_overrides[get_db] = test_db
-    yield TestClient(app)
+    from auth import attempts
+    attempts.clear()
+    client = TestClient(app, headers={"X-DevTrack": "1"})
+    assert client.post("/auth/signup", json=credentials).status_code == 200
+    yield client
     app.dependency_overrides.clear()
     engine.dispose()
 
@@ -83,3 +87,63 @@ def test_progress_limits(client, progress):
     result = client.post("/learning", json=data)
     assert result.status_code == 201
     assert data.items() <= result.json().items()
+
+
+credentials = {"email": "one@example.org", "password": "test-only-password"}
+
+
+def test_isolation(client):
+    other = TestClient(app, headers={"X-DevTrack": "1"})
+    guest = TestClient(app, headers={"X-DevTrack": "1"})
+    assert other.post("/auth/signup", json=credentials | {"email": "two@example.org"}).is_success
+    for path, payload in [
+        ("/projects", {"name": "Private"}),
+        ("/tasks", {"title": "Private", "project_id": 1}),
+        ("/snippets", {"title": "Private", "language": "SQL", "code": "SELECT 1"}),
+        ("/learning", {"topic": "Private", "technology": "SQL", "hours": 1, "progress": 5}),
+    ]:
+        assert client.post(path, json=payload).status_code == 201
+        assert other.get(path).json() == []
+        assert other.get(path + "/1").status_code == 404
+        assert other.put(path + "/1", json=payload).status_code == 404
+        assert other.delete(path + "/1").status_code == 404
+        assert guest.post(path, json=payload).status_code == 401
+        assert "Private" not in guest.get(path).text
+    task = {"title": "Move", "project_id": 1}
+    assert other.post("/tasks", json=task).status_code == 422
+    other.post("/projects", json={"name": "Second"})
+    assert other.post("/tasks", json=task | {"project_id": 2}).is_success
+    assert other.put("/tasks/2", json=task).status_code == 422
+
+
+def test_session(client):
+    old = client.cookies.get("devtrack")
+    assert client.post("/auth/logout").is_success
+    client.cookies.set("devtrack", old)
+    assert client.get("/projects").status_code == 401
+    client.cookies.clear()
+    assert client.post("/auth/login", json=credentials).is_success
+    client.headers.pop("X-DevTrack")
+    assert client.delete("/projects/1").status_code == 403
+
+
+def test_limit(client):
+    for _ in range(5):
+        assert client.post("/auth/login", json=credentials | {"password": "incorrect-password"}).status_code == 401
+    assert client.post("/auth/login", json=credentials).status_code == 429
+
+
+def test_password_and_expiry(client):
+    from models import Login, User
+    from sqlalchemy import select
+    dependency = app.dependency_overrides[get_db]()
+    db = next(dependency)
+    try:
+        assert db.scalar(select(User.password_hash)).startswith("$argon2id$")
+        session = db.scalar(select(Login))
+        assert session.digest != client.cookies.get("devtrack")
+        session.expires = 1
+        db.commit()
+    finally:
+        dependency.close()
+    assert client.post("/projects", json={"name": "Denied"}).status_code == 401

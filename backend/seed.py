@@ -38,13 +38,3 @@ def seed(db: Session):
     add(Snippet, title="Unique tags", language="TypeScript",
         code="const unique = (tags: string[]) => [...new Set(tags)];")
     return True
-
-
-if __name__ == "__main__":
-    from database import Base, engine, DEMO_MODE
-    if DEMO_MODE:
-        raise SystemExit("Demo data is initialized by the API.")
-    Base.metadata.create_all(engine)
-    with Session(engine) as db, db.begin():
-        created = seed(db)
-    print("Sample workspace created." if created else "Seed skipped. Workspace contains data.")

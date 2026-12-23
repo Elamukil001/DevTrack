@@ -14,7 +14,7 @@ import {
   Copy,
   CalendarDays,
 } from "lucide-react";
-import { loadData, remove, save } from "@/lib/api";
+import { request, loadData, remove, save } from "@/lib/api";
 import { statuses, type Resource, type Data, type Item } from "@/types";
 import Editor, { labels, type EditorState } from "./Editor";
 import Dashboard from "./Dashboard";
@@ -36,7 +36,7 @@ const subtitles = {
 };
 
 export default function Workspace({ page }: { page: Page }) {
-  const [data, setData] = useState<Data & { demo: boolean }>();
+  const [data, setData] = useState<Data & { demo: boolean; email: string | null; demoOnly: boolean }>();
   const [editor, setEditor] = useState<EditorState>();
   const [error, setError] = useState("");
   const [busy, setBusy] = useState(false);
@@ -144,11 +144,25 @@ export default function Workspace({ page }: { page: Page }) {
         <footer>
           <span className="avatar">D</span>
           <div>
-            Developer<p>{data?.demo ? "Demo workspace" : "Local workspace"}</p>
+            Developer<p>{data?.demo ? "Demo workspace" : "Private workspace"}</p>
           </div>
         </footer>
       </aside>
       <main>
+        <div className="flex flex-wrap justify-end items-center gap-4 mb-5 text-sm">
+          {data?.email ? <>
+            <span className="truncate">{data.email}</span>
+            <button onClick={async () => {
+              try {
+                await request("auth/logout", "POST");
+                window.location.replace("/");
+              } catch { setError("Sign out failed. Please retry."); }
+            }}>Sign out</button>
+          </> : !data?.demoOnly && <>
+            <Link href="/login">Sign in</Link>
+            <Link className="text-violet-300" href="/signup">Create account</Link>
+          </>}
+        </div>
         <header className="row">
           <div>
             <h1>{page}</h1>
